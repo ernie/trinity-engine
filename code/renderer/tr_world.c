@@ -933,8 +933,7 @@ void R_AddWorldSurfaces( void ) {
 	R_TransformDlights( tr.viewParms.num_dlights, tr.viewParms.dlights, &tr.viewParms.world );
 	for ( i = 0; i < tr.viewParms.num_dlights; i++ ) 
 	{
-		dl = &tr.viewParms.dlights[i];	
-		dl->head = dl->tail = NULL;
+		dl = &tr.viewParms.dlights[i];
 		if ( R_CullDlight( dl ) == CULL_OUT ) {
 			tr.pc.c_light_cull_out++;
 			continue;

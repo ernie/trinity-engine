@@ -1651,6 +1651,15 @@ R_GenerateDrawSurfs
 ====================
 */
 static void R_GenerateDrawSurfs( void ) {
+#ifdef USE_PMLIGHT
+	int i;
+
+	// every view rebuilds its lights' lit-surface lists, with or without a world
+	for ( i = 0; i < tr.viewParms.num_dlights; i++ ) {
+		tr.viewParms.dlights[i].head = tr.viewParms.dlights[i].tail = NULL;
+	}
+#endif
+
 	R_AddWorldSurfaces ();
 
 	R_AddPolygonSurfaces();
