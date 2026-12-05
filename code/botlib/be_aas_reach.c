@@ -289,6 +289,38 @@ static int AAS_GetJumpPadInfo(int ent, vec3_t areastart, vec3_t absmins, vec3_t 
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
+static qboolean AAS_AreaHasIncomingReachability(int areanum)
+{
+	int i;
+
+	for (i = 1; i < aasworld.reachabilitysize; i++)
+	{
+		if (aasworld.reachability[i].areanum == areanum) return qtrue;
+	} //end for
+	return qfalse;
+} //end of the function AAS_AreaHasIncomingReachability
+//===========================================================================
+// shipped AAS files are optimized and carry no face geometry
+//
+// Parameter:			-
+// Returns:				-
+// Changes Globals:		-
+//===========================================================================
+static float AAS_AreaBoundsVolume(int areanum)
+{
+	aas_area_t *area;
+
+	area = &aasworld.areas[areanum];
+	return (area->maxs[0] - area->mins[0]) *
+			(area->maxs[1] - area->mins[1]) *
+			(area->maxs[2] - area->mins[2]);
+} //end of the function AAS_AreaBoundsVolume
+//===========================================================================
+//
+// Parameter:			-
+// Returns:				-
+// Changes Globals:		-
+//===========================================================================
 int AAS_BestReachableFromJumpPadArea(vec3_t origin, vec3_t mins, vec3_t maxs)
 {
 	int ent, bot_visualizejumppads, bestareanum;
@@ -338,15 +370,19 @@ int AAS_BestReachableFromJumpPadArea(vec3_t origin, vec3_t mins, vec3_t maxs)
 			for (link = areas; link; link = link->next_area)
 			{
 				if (!AAS_AreaJumpPad(link->areanum)) continue;
-				volume = AAS_AreaVolume(link->areanum);
+				if (!AAS_AreaHasIncomingReachability(link->areanum)) continue;
+				volume = AAS_AreaBoundsVolume(link->areanum);
 				if (volume >= bestareavolume)
 				{
 					bestareanum = link->areanum;
 					bestareavolume = volume;
 				} //end if
 			} //end if
-			AAS_UnlinkFromAreas(areas);
-			return bestareanum;
+			if (bestareanum)
+			{
+				AAS_UnlinkFromAreas(areas);
+				return bestareanum;
+			} //end if
 		} //end if
 		AAS_UnlinkFromAreas(areas);
 	} //end for
