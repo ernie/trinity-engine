@@ -123,13 +123,13 @@ void main() {
 	}
 
 	//float spec = pow(specFactor, 8.0) * 0.25;
-	vec4 spec = vec4(pow(specFactor, 10.0)*0.25) * base * 0.8;
+	vec4 spec = vec4(pow(max(specFactor, 0.0), 10.0)*0.25) * base * 0.8;
 
 	out_color = (base * vec4(diffuse) + spec) * vec4(intens, 1.0);
 	// a scene stage restoring full transmittance writes 1; per-channel destination multipliers reach it through the luminance
 	if (hud_opaque_coverage != 0) out_color.a = 1.0;
 	if (transmit_output == 2) out_color.a = dot(out_color.rgb, vec3(0.2126, 0.7152, 0.0722));
 #ifdef USE_EMISSIVE
-	out_emissive = vec4( out_color.rgb, 1.0 );
+	out_emissive = vec4( max( out_color.rgb, vec3( 0.0 ) ), 1.0 );
 #endif
 }
