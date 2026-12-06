@@ -10367,7 +10367,7 @@ void vk_bind_geometry( uint32_t flags )
 	bind_base = -1;
 	bind_count = 0;
 
-	if ( ( flags & ( TESS_XYZ | TESS_RGBA0 | TESS_ST0 | TESS_ST1 | TESS_ST2 | TESS_NNN | TESS_RGBA1 | TESS_RGBA2 ) ) == 0 )
+	if ( ( flags & ( TESS_XYZ | TESS_RGBA0 | TESS_ST0 | TESS_ST1 | TESS_ST2 | TESS_NNN | TESS_RGBA1 | TESS_RGBA2 | TESS_OVERBRIGHT ) ) == 0 )
 		return;
 
 #ifdef USE_VBO
