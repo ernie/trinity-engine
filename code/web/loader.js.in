@@ -30,22 +30,24 @@ async function readBodyWithProgress(response, expectedLength, onChunk) {
         return new Uint8Array(buf);
     }
     const reader = response.body.getReader();
-    const chunks = [];
+    let out = new Uint8Array(expectedLength);
     let received = 0;
     while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        chunks.push(value);
+        if (received + value.byteLength > out.length) {
+            const grown = new Uint8Array(Math.max(out.length * 2, received + value.byteLength));
+            grown.set(out.subarray(0, received));
+            out = grown;
+        }
+        out.set(value, received);
         received += value.byteLength;
         onChunk(value.byteLength);
     }
     // Reconcile any drift between Content-Length and bytes actually
     // delivered so the bar settles at exactly 100%.
     if (received !== expectedLength) onChunk(expectedLength - received);
-    const out = new Uint8Array(received);
-    let off = 0;
-    for (const c of chunks) { out.set(c, off); off += c.byteLength; }
-    return out;
+    return received === out.length ? out : out.subarray(0, received);
 }
 
 async function cachedFetch(url, label, statusEl, authToken) {
@@ -435,9 +437,11 @@ export async function loadEngine({ canvas, statusEl, enginePath, configUrl, demo
                             continue;
                         }
                         const data = await bodies[i];
+                        bodies[i] = null;
                         if (!data) continue;
                         mod.FS.mkdirTree(a.dir);
-                        mod.FS.writeFile(`${a.dir}/${a.file || a.name}`, data);
+                        // MEMFS keeps this buffer as the file, so each pak is in memory once.
+                        mod.FS.writeFile(`${a.dir}/${a.file || a.name}`, data, { canOwn: true });
                     }
 
                     // Load demo file into virtual filesystem
