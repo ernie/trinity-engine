@@ -586,7 +586,7 @@ void Cmd_Args_Sanitize( const char *separators )
 {
 	int i;
 
-	for( i = 1; i < cmd_argc; i++ )
+	for( i = 0; i < cmd_argc; i++ )
 	{
 		char *c = cmd_argv[i];
 

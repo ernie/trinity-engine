@@ -464,6 +464,23 @@ void SV_PrintClientStateChange( const client_t *cl, clientState_t newState ) {
 
 /*
 ==================
+SV_ValidUserinfo
+
+The log and the status output hold one record per line
+==================
+*/
+static qboolean SV_ValidUserinfo( const char *s ) {
+	for ( ; *s != '\0'; s++ ) {
+		if ( (byte)*s < ' ' ) {
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+
+/*
+==================
 SV_DirectConnect
 
 A "connect" OOB command has been received
@@ -552,6 +569,15 @@ void SV_DirectConnect( const netadr_t *from ) {
 	}
 
 	Q_strncpyz( userinfo, info, sizeof( userinfo ) );
+
+	if ( !SV_ValidUserinfo( userinfo ) )
+	{
+		if ( !SVC_RateLimit( &bucket, 10, 200 ) )
+		{
+			NET_OutOfBandPrint( NS_SERVER, from, "print\nInvalid userinfo.\n" );
+		}
+		return;
+	}
 
 	v = Info_ValueForKey( userinfo, "protocol" );
 	if ( *v == '\0' )
@@ -1898,6 +1924,11 @@ static void SV_UpdateUserinfo_f( client_t *cl ) {
 
 	if ( Cmd_Argc() != 2 || *info == '\0' ) {
 		// this is something erroneous, client should never send that
+		return;
+	}
+
+	if ( !SV_ValidUserinfo( info ) ) {
+		SV_DropClient( cl, "bad userinfo" );
 		return;
 	}
 
