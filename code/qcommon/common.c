@@ -4544,6 +4544,9 @@ void Com_Frame( qboolean noDelay ) {
 			// Adjust minMsec if previous frame took too long to render so
 			// that framerate is stable at the requested value.
 			minMsec -= bias;
+			// Key hold times are measured between frame starts, so every frame needs at least a millisecond.
+			if ( minMsec < 1 )
+				minMsec = 1;
 		}
 #endif
 	}
