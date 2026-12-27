@@ -956,7 +956,8 @@ static void Con_DrawSolidConsole( float frac ) {
 			re.DrawStretchPic( 0, 0, wf, yf, 0, 0, 1, 1, cls.whiteShader );
 		} else {
 			re.SetColor( g_color_table[ ColorIndex( COLOR_WHITE ) ] );
-			re.DrawStretchPic( 0, 0, wf, yf, 0, 0, 1, 1, cls.consoleShader );
+			// the console shader doubles s
+			re.DrawStretchPic( 0, 0, wf, yf, 0, -2 * yf / cls.glconfig.vidHeight, wf / cls.glconfig.vidHeight, 0, cls.consoleShader );
 		}
 
 	}
