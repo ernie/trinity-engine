@@ -5570,9 +5570,15 @@ static void vk_destroy_pipelines( qboolean resetCount );
 static void vk_screen_composition_shutdown( void );
 static void vk_screen_target_init( void );
 
-static void vk_restart_swapchain( const char *funcname, VkResult res )
+static qboolean vk_restart_swapchain( const char *funcname, VkResult res )
 {
+	VkSurfaceCapabilitiesKHR surface_caps;
 	uint32_t i;
+
+	// a minimized window is 0x0 on Windows
+	VK_CHECK( qvkGetPhysicalDeviceSurfaceCapabilitiesKHR( vk.physical_device, vk_surface, &surface_caps ) );
+	if ( surface_caps.currentExtent.width == 0 || surface_caps.currentExtent.height == 0 )
+		return qfalse;
 
 #ifdef _DEBUG
 	ri.Printf( PRINT_WARNING, "%s(%s): restarting swapchain...\n", funcname, vk_result_string( res ) );
@@ -5616,6 +5622,7 @@ static void vk_restart_swapchain( const char *funcname, VkResult res )
 	vk_screen_target_init();
 
 	vk_update_post_process_pipelines();
+	return qtrue;
 }
 
 
@@ -11295,13 +11302,13 @@ _retry:
 			if ( res == VK_ERROR_OUT_OF_DATE_KHR && retry == qfalse ) {
 				// swapchain re-creation needed
 				retry = qtrue;
-				vk_restart_swapchain( __func__, res );
-				goto _retry;
+				if ( vk_restart_swapchain( __func__, res ) )
+					goto _retry;
 			} else {
 				ri.Error( ERR_FATAL, "vkAcquireNextImageKHR returned %s", vk_result_string( res ) );
 			}
 		}
-		vk.cmd->swapchain_image_acquired = qtrue;
+		vk.cmd->swapchain_image_acquired = res >= 0;
 	}
 
 	begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -11313,7 +11320,7 @@ _retry:
 	vk_gpu_time_begin();
 	vk_foveation_upload();
 
-	if ( vk.swapchain_images_inited[ vk.cmd->swapchain_image_index ] == qfalse ) {
+	if ( vk.cmd->swapchain_image_acquired && vk.swapchain_images_inited[ vk.cmd->swapchain_image_index ] == qfalse ) {
 		// perform initial swapchain image layout transition
 		vk.swapchain_images_inited[ vk.cmd->swapchain_image_index ] = qtrue;
 		record_image_layout_transition( vk.cmd->command_buffer, vk.swapchain_images[ vk.cmd->swapchain_image_index ],
@@ -12306,7 +12313,7 @@ static void vk_draw_tracking_status( void ) {
  * so anything composited, mirrored or read back goes through the intermediate. */
 static uint32_t vk_eye_output_index( qboolean world ) {
 	const uint32_t index = VK_XR_AcquiredIndex();
-	if ( vk.xr_output.plain && ( !world || ( backEnd.screenshotMask && vk.capture.image ) || !ri.CL_IsMinimized() ) )
+	if ( vk.xr_output.plain && ( !world || ( backEnd.screenshotMask && vk.capture.image ) || vk.cmd->swapchain_image_acquired ) )
 		return vk.xr_output.eye_count;
 	return ( VK_XR_Drawing() && vk.xr_output.eye_pass && index < vk.xr_output.eye_count ) ? index : vk.xr_output.eye_count;
 }
@@ -12320,7 +12327,7 @@ static void vk_finish_eye_frame( qboolean world )
 	const VkImageLayout layout = direct ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
 	VkDescriptorSet *eye = direct ? &vk.xr_output.eye_descriptor[index] : &vk.xr_output.descriptor;
 	const qboolean capture = backEnd.screenshotMask && vk.capture.image;
-	const qboolean sampled = capture || !ri.CL_IsMinimized();
+	const qboolean sampled = capture || vk.cmd->swapchain_image_acquired;
 
 	vk_gpu_time_stamp( vk.cmd->command_buffer, 2 );
 
@@ -12338,7 +12345,7 @@ static void vk_finish_eye_frame( qboolean world )
 		qvkCmdDraw( vk.cmd->command_buffer, 4, 1, 0, 0 );
 		vk_end_render_pass();
 	}
-	if ( !ri.CL_IsMinimized() )
+	if ( vk.cmd->swapchain_image_acquired )
 	{
 		vk.renderWidth = gls.windowWidth;
 		vk.renderHeight = gls.windowHeight;
@@ -12509,7 +12516,7 @@ void vk_end_frame( void )
 			qvkCmdDraw( vk.cmd->command_buffer, 4, 1, 0, 0 );
 		}
 
-		if ( !ri.CL_IsMinimized() )
+		if ( vk.cmd->swapchain_image_acquired )
 		{
 			vk_end_render_pass();
 
@@ -12534,7 +12541,7 @@ void vk_end_frame( void )
 	{
 		struct vkXRDirectTarget_s *t = vk_xr_direct_target();
 		const qboolean capture = backEnd.screenshotMask && vk.capture.image;
-		const qboolean sampled = capture || !ri.CL_IsMinimized();
+		const qboolean sampled = capture || vk.cmd->swapchain_image_acquired;
 
 		vk.cmd->last_pipeline = VK_NULL_HANDLE;
 
@@ -12561,7 +12568,7 @@ void vk_end_frame( void )
 			qvkCmdDraw( vk.cmd->command_buffer, 4, 1, 0, 0 );
 			vk_end_render_pass();
 		}
-		if ( !ri.CL_IsMinimized() )
+		if ( vk.cmd->swapchain_image_acquired )
 		{
 			vk.renderWidth = gls.windowWidth;
 			vk.renderHeight = gls.windowHeight;
@@ -12614,7 +12621,7 @@ void vk_end_frame( void )
 	commands[commandCount++] = vk.cmd->command_buffer;
 	submit_info.commandBufferCount = commandCount;
 	submit_info.pCommandBuffers = commands;
-	if ( !ri.CL_IsMinimized() ) {
+	if ( vk.cmd->swapchain_image_acquired ) {
 #ifdef USE_UPLOAD_QUEUE
 		if ( vk.image_uploaded != VK_NULL_HANDLE ) {
 			waits[0] = vk.cmd->image_acquired;
@@ -12704,7 +12711,7 @@ void vk_present_frame( void )
 	}
 
 	// The headset paces frames while the mirror is hidden.
-	if ( !ri.CL_IsMinimized() && vk.cmd->swapchain_image_acquired ) {
+	if ( vk.cmd->swapchain_image_acquired ) {
 		present_info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
 		present_info.pNext = NULL;
 		present_info.waitSemaphoreCount = 1;
@@ -12723,8 +12730,9 @@ void vk_present_frame( void )
 			case VK_SUBOPTIMAL_KHR:
 			case VK_ERROR_OUT_OF_DATE_KHR:
 				// swapchain re-creation needed
-				vk_restart_swapchain( __func__, res );
-				return;
+				if ( vk_restart_swapchain( __func__, res ) )
+					return;
+				break;
 			case VK_ERROR_DEVICE_LOST:
 				// we can ignore that
 				ri.Printf( PRINT_DEVELOPER, "vkQueuePresentKHR: device lost\n" );
