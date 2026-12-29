@@ -146,6 +146,7 @@ static PFN_vkCmdClearAttachments						qvkCmdClearAttachments;
 static PFN_vkCmdCopyBuffer								qvkCmdCopyBuffer;
 static PFN_vkCmdCopyBufferToImage						qvkCmdCopyBufferToImage;
 static PFN_vkCmdCopyImage								qvkCmdCopyImage;
+static PFN_vkCmdCopyImageToBuffer						qvkCmdCopyImageToBuffer;
 static PFN_vkCmdDraw									qvkCmdDraw;
 static PFN_vkCmdDrawIndexed								qvkCmdDrawIndexed;
 static PFN_vkCmdEndRenderPass							qvkCmdEndRenderPass;
@@ -3198,6 +3199,7 @@ static void init_vulkan_library( void )
 	INIT_DEVICE_FUNCTION(vkCmdCopyBuffer)
 	INIT_DEVICE_FUNCTION(vkCmdCopyBufferToImage)
 	INIT_DEVICE_FUNCTION(vkCmdCopyImage)
+	INIT_DEVICE_FUNCTION(vkCmdCopyImageToBuffer)
 	INIT_DEVICE_FUNCTION(vkCmdDraw)
 	INIT_DEVICE_FUNCTION(vkCmdDrawIndexed)
 	INIT_DEVICE_FUNCTION(vkCmdEndRenderPass)
@@ -3331,6 +3333,7 @@ static void deinit_device_functions( void )
 	qvkCmdCopyBuffer							= NULL;
 	qvkCmdCopyBufferToImage						= NULL;
 	qvkCmdCopyImage								= NULL;
+	qvkCmdCopyImageToBuffer						= NULL;
 	qvkCmdDraw									= NULL;
 	qvkCmdDrawIndexed							= NULL;
 	qvkCmdEndRenderPass							= NULL;
@@ -4710,6 +4713,12 @@ static uint32_t vk_bloom_height( void ) {
 	return vk.multiview ? vk.sceneHeight : gls.captureHeight;
 }
 
+static void vk_create_mirror_capture_pipelines( void ) {
+	int i;
+	for ( i = VK_POST_MIRROR_CAPTURE_MONO; vk.capture.image && i <= VK_POST_MIRROR_CAPTURE_RIGHT; i++ )
+		vk_create_post_process_pipeline( i, gls.captureWidth, gls.captureHeight );
+}
+
 void vk_update_post_process_pipelines( void )
 {
 	vk_wait_idle(); // retires every pipeline replaced below in one wait
@@ -4727,8 +4736,7 @@ void vk_update_post_process_pipelines( void )
 				vk_create_post_process_pipeline( VK_POST_EYE_MIRROR_LEFT + eye, gls.windowWidth,
 												 gls.windowHeight );
 			}
-			if ( vk.capture.image )
-				vk_create_post_process_pipeline( VK_POST_SCREEN_CAPTURE, gls.captureWidth, gls.captureHeight );
+			vk_create_mirror_capture_pipelines();
 		}
 		if ( vk.capture.image && !vk.multiview ) {
 			// flatscreen screenshots composite the scene and bloom at the capture size
@@ -4753,8 +4761,7 @@ void vk_update_post_process_pipelines( void )
 		vk_create_post_process_pipeline( VK_POST_SCREEN_MONO, gls.windowWidth, gls.windowHeight );
 		for ( eye = 0; eye < 2; eye++ )
 			vk_create_post_process_pipeline( VK_POST_SCREEN_LEFT + eye, gls.windowWidth, gls.windowHeight );
-		if ( vk.capture.image )
-			vk_create_post_process_pipeline( VK_POST_SCREEN_CAPTURE, gls.captureWidth, gls.captureHeight );
+		vk_create_mirror_capture_pipelines();
 	}
 }
 
@@ -5048,7 +5055,6 @@ static void vk_create_attachments( void )
 									   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
 									   &vk.xr_direct.idle.image, &vk.xr_direct.idle.view,
 									   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, qfalse, 2 );
-		// screenshots take the finished eye image through the capture pass
 		create_color_attachment( gls.captureWidth, gls.captureHeight, VK_SAMPLE_COUNT_1_BIT, vk.capture_format,
 								 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, &vk.capture.image,
 								 &vk.capture.image_view, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, qfalse, 1 );
@@ -7150,14 +7156,15 @@ static void vk_destroy_pipelines( qboolean resetCounter )
 		qvkDestroyPipeline( vk.device, vk.xr_output.screen_mono_pipeline, NULL );
 		vk.xr_output.screen_mono_pipeline = VK_NULL_HANDLE;
 	}
-	if ( vk.xr_output.screen_capture_pipeline ) {
-		qvkDestroyPipeline( vk.device, vk.xr_output.screen_capture_pipeline, NULL );
-		vk.xr_output.screen_capture_pipeline = VK_NULL_HANDLE;
+	if ( vk.xr_output.capture_mono ) {
+		qvkDestroyPipeline( vk.device, vk.xr_output.capture_mono, NULL );
+		vk.xr_output.capture_mono = VK_NULL_HANDLE;
 	}
 	for ( i = 0; i < 2; i++ ) {
 		qvkDestroyPipeline( vk.device, vk.xr_output.screen_mirror_eye[i], NULL );
 		qvkDestroyPipeline( vk.device, vk.xr_output.eye_mirror[i], NULL );
-		vk.xr_output.screen_mirror_eye[i] = vk.xr_output.eye_mirror[i] = VK_NULL_HANDLE;
+		qvkDestroyPipeline( vk.device, vk.xr_output.capture_eye[i], NULL );
+		vk.xr_output.screen_mirror_eye[i] = vk.xr_output.eye_mirror[i] = vk.xr_output.capture_eye[i] = VK_NULL_HANDLE;
 	}
 
 	for ( i = 0; i < ARRAY_LEN( vk.blur_pipeline ); i++ ) {
@@ -7173,6 +7180,7 @@ void vk_shutdown( refShutdownCode_t code )
 	int i, j, k, l;
 	uint32_t n;
 	vk_hud_shutdown();
+	vk_free_eyes();
 	if ( vk.xrDirect ) {
 		// release everything on the runtime's images before the session destroys them
 		vk_wait_idle();
@@ -8061,12 +8069,21 @@ void vk_create_post_process_pipeline( vkPostProgram_t program_index, uint32_t wi
 		samples = VK_SAMPLE_COUNT_1_BIT;
 		pipeline_name = "desktop bloom composite pipeline";
 		break;
+	case VK_POST_MIRROR_CAPTURE_LEFT:
+	case VK_POST_MIRROR_CAPTURE_RIGHT:
+		pipeline = &vk.xr_output.capture_eye[program_index - VK_POST_MIRROR_CAPTURE_LEFT];
+		fsmodule = vk.modules.gamma_fs_array;
+		renderpass = vk.render_pass.capture;
+		layout = vk.pipeline_layout_post_process;
+		samples = VK_SAMPLE_COUNT_1_BIT;
+		pipeline_name = "mirror capture pipeline";
+		break;
 	case VK_POST_SCREEN_MONO:
-	case VK_POST_SCREEN_CAPTURE: // Already-processed virtual-screen content.
+	case VK_POST_MIRROR_CAPTURE_MONO: // Already-processed virtual-screen content.
 		pipeline = program_index == VK_POST_SCREEN_MONO ? &vk.xr_output.screen_mono_pipeline
-														: &vk.xr_output.screen_capture_pipeline;
+														: &vk.xr_output.capture_mono;
 		fsmodule = vk.modules.gamma_fs;
-		renderpass = program_index == VK_POST_SCREEN_CAPTURE ? vk.render_pass.capture : vk.render_pass.gamma;
+		renderpass = program_index == VK_POST_SCREEN_MONO ? vk.render_pass.gamma : vk.render_pass.capture;
 		layout = vk.pipeline_layout_post_process;
 		samples = VK_SAMPLE_COUNT_1_BIT;
 		pipeline_name = "virtual screen presentation";
@@ -8077,8 +8094,8 @@ void vk_create_post_process_pipeline( vkPostProgram_t program_index, uint32_t wi
 	}
 
 	// the eye pass composite already has its multiview module; the other multiview outputs sample an array image
-	if ( vk.multiview && program_index != VK_POST_SCREEN_MONO && program_index != VK_POST_XR_COMPOSITE &&
-		 program_index != VK_POST_XR_EYE_COMPOSITE )
+	if ( vk.multiview && program_index != VK_POST_SCREEN_MONO && program_index != VK_POST_MIRROR_CAPTURE_MONO &&
+		 program_index != VK_POST_XR_COMPOSITE && program_index != VK_POST_XR_EYE_COMPOSITE )
 		fsmodule = vk.modules.gamma_fs_array;
 
 	if ( *pipeline != VK_NULL_HANDLE ) {
@@ -8109,7 +8126,8 @@ void vk_create_post_process_pipeline( vkPostProgram_t program_index, uint32_t wi
 	// Screenshot/video capture and headset output remain SDR.
 	frag_spec_data.hdr_mode =
 		(vk.hdrActive && program_index != VK_POST_CAPTURE && program_index != VK_POST_XR_COMPOSITE &&
-		 program_index != VK_POST_XR_EYE_COMPOSITE && program_index != VK_POST_SCREEN_CAPTURE)
+		 program_index != VK_POST_XR_EYE_COMPOSITE &&
+		 ( program_index < VK_POST_MIRROR_CAPTURE_MONO || program_index > VK_POST_MIRROR_CAPTURE_RIGHT ))
 			? ( program_index >= VK_POST_EYE_MIRROR_LEFT ? 3 : 1 )
 			: 0;
 	// the eye pass writes through a UNORM view, so its output stays encoded; a plain sRGB eye image encodes on store
@@ -8117,14 +8135,15 @@ void vk_create_post_process_pipeline( vkPostProgram_t program_index, uint32_t wi
 	frag_spec_data.bloom_enabled = r_bloom->integer ? 1 : 0;
 	frag_spec_data.bloom_fine = r_bloom_fine->integer;
 	frag_spec_data.screen_source =
-		program_index == VK_POST_SCREEN_MONO ? 2
-		: ( program_index == VK_POST_SCREEN_CAPTURE || program_index >= VK_POST_SCREEN_LEFT )
+		program_index == VK_POST_SCREEN_MONO || program_index == VK_POST_MIRROR_CAPTURE_MONO ? 2
+		: ( program_index >= VK_POST_MIRROR_CAPTURE_LEFT )
 			? 1
 			: 0;
 	// the HDR eye mirror reconstructs from the encoded eye image instead of presenting it as is
 	if ( frag_spec_data.hdr_mode == 3 )
 		frag_spec_data.screen_source = 0;
-	frag_spec_data.source_layer = program_index == VK_POST_SCREEN_RIGHT || program_index == VK_POST_EYE_MIRROR_RIGHT ? 1 : 0;
+	frag_spec_data.source_layer = program_index == VK_POST_SCREEN_RIGHT || program_index == VK_POST_EYE_MIRROR_RIGHT ||
+									 program_index == VK_POST_MIRROR_CAPTURE_RIGHT ? 1 : 0;
 
 	if ( !vk_surface_format_color_depth( vk.present_format.format, &frag_spec_data.depth_r, &frag_spec_data.depth_g, &frag_spec_data.depth_b ) )
 		ri.Printf( PRINT_ALL, "Format %s not recognized, dither to assume 8bpc\n", vk_format_string( vk.base_format.format ) );
@@ -8318,10 +8337,7 @@ void vk_create_post_process_pipeline( vkPostProgram_t program_index, uint32_t wi
 	create_info.pColorBlendState = &blend_state;
 	mirror_dynamic.dynamicStateCount = ARRAY_LEN( mirror_states );
 	mirror_dynamic.pDynamicStates = mirror_states;
-	create_info.pDynamicState = (program_index == VK_POST_DESKTOP_COMPOSITE || program_index == VK_POST_SCREEN_MONO ||
-								 program_index >= VK_POST_SCREEN_LEFT)
-									? &mirror_dynamic
-									: NULL;
+	create_info.pDynamicState = program_index >= VK_POST_DESKTOP_COMPOSITE ? &mirror_dynamic : NULL;
 	create_info.layout = layout;
 	create_info.renderPass = renderpass;
 	create_info.subpass = 0;
@@ -12169,12 +12185,12 @@ static float mirrorSmoothed[3];
 static int mirrorSmoothedTime;
 
 /* Centers a one-eye mirror where the smoothed view direction falls, so small head turns leave it still. */
-static void VK_MirrorStabilize( int eye, float fov, const float tangents[4], float center[2] ) {
+static void VK_MirrorStabilize( int eye, float fov, const float tangents[4], int width, int height, float center[2] ) {
 	float axis[3][3], halfW, halfH;
 	int now = ri.Milliseconds();
 	center[0] = center[1] = 0;
 	if ( vr_mirrorStabilize->value <= 0 ||
-		 !VK_MirrorSpan( fov, tangents, gls.windowWidth, gls.windowHeight, &halfW, &halfH ) ) {
+		 !VK_MirrorSpan( fov, tangents, width, height, &halfW, &halfH ) ) {
 		mirrorSmoothedTime = 0;
 		return;
 	}
@@ -12188,7 +12204,11 @@ static void VK_MirrorStabilize( int eye, float fov, const float tangents[4], flo
 	VKM_CropCenter( (const float (*)[3])axis, mirrorSmoothed, tangents, halfW, halfH, center );
 }
 
-static void vk_draw_desktop_mirror( void ) {
+/* The capture image gets the view even with the mirror off. */
+static void vk_draw_desktop_mirror( qboolean capture ) {
+	const int width = capture ? gls.captureWidth : gls.windowWidth;
+	const int height = capture ? gls.captureHeight : gls.windowHeight;
+	const int enabled = capture || vr_mirrorEnabled->integer;
 	VkViewport viewport = {0};
 	VkRect2D scissor;
 	vkMirrorPlan_t plan;
@@ -12197,13 +12217,14 @@ static void vk_draw_desktop_mirror( void ) {
 	int i, eye = vr_desktopContentType->integer == 1;
 	qboolean flatMenu = VK_XR_Screen() && (!vr_desktopMenuStyle->integer || r_hdrCalibrate->integer);
 	if ( !VK_XR_Drawing() ) {
-		viewport.x = vk.blitX0;
-		viewport.y = vk.blitY0;
-		viewport.width = gls.windowWidth - vk.blitX0 * 2;
-		viewport.height = gls.windowHeight - vk.blitY0 * 2;
+		const int x = capture ? 0 : vk.blitX0, y = capture ? 0 : vk.blitY0;
+		viewport.x = x;
+		viewport.y = y;
+		viewport.width = width - x * 2;
+		viewport.height = height - y * 2;
 		viewport.maxDepth = 1;
-		scissor.offset.x = vk.blitX0;
-		scissor.offset.y = vk.blitY0;
+		scissor.offset.x = x;
+		scissor.offset.y = y;
 		scissor.extent.width = (uint32_t)viewport.width;
 		scissor.extent.height = (uint32_t)viewport.height;
 		qvkCmdSetViewport( vk.cmd->command_buffer, 0, 1, &viewport );
@@ -12216,31 +12237,29 @@ static void vk_draw_desktop_mirror( void ) {
 		VkClearRect rect = {0};
 		clear.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 		clear.clearValue.color.float32[3] = 1;
-		rect.rect.extent.width = gls.windowWidth;
-		rect.rect.extent.height = gls.windowHeight;
+		rect.rect.extent.width = width;
+		rect.rect.extent.height = height;
 		rect.layerCount = 1;
 		/* Keep acquire/submit/present balanced with mirror output disabled. */
 		qvkCmdClearAttachments( vk.cmd->command_buffer, 1, &clear, 1, &rect );
 	}
 	VK_XR_EyeTangents( eye, qfalse, display );
 	VK_XR_EyeTangents( eye, qtrue, tangents );
-	fov = vr_mirrorEnabled->integer && vr_desktopContentType->integer != 2
-			  ? VKM_MirrorFov( vr_mirrorFov->value, display, (float)gls.windowHeight / gls.windowWidth,
-							   vr_mirrorStabilize->value ) : 0;
-	ri.Cvar_Set( "vr_mirrorFovActive",
-				 va( "%g", VK_MirrorSpan( fov, display, gls.windowWidth, gls.windowHeight, &halfW, &halfH ) ) );
-	VK_MirrorStabilize( eye, flatMenu ? 0 : fov, display, center );
+	fov = enabled && vr_desktopContentType->integer != 2
+			  ? VKM_MirrorFov( vr_mirrorFov->value, display, (float)height / width, vr_mirrorStabilize->value ) : 0;
+	if ( !capture )
+		ri.Cvar_Set( "vr_mirrorFovActive", va( "%g", VK_MirrorSpan( fov, display, width, height, &halfW, &halfH ) ) );
+	VK_MirrorStabilize( eye, flatMenu ? 0 : fov, display, width, height, center );
 	/* The scope's image looks along the gun's aim. */
 	if ( VK_XR_ScopeNeedsBands() )
 		center[0] = center[1] = 0;
-	plan = VK_MirrorPlan( vr_mirrorEnabled->integer, vr_desktopContentType->integer, vr_desktopContentFit->integer,
-						  flatMenu, vk.sceneWidth, vk.sceneHeight, gls.windowWidth, gls.windowHeight, fov, tangents,
-						  center );
+	plan = VK_MirrorPlan( enabled, vr_desktopContentType->integer, vr_desktopContentFit->integer, flatMenu,
+						  vk.sceneWidth, vk.sceneHeight, width, height, fov, tangents, center );
 	if ( !plan.count )
 		return;
 	if ( plan.mono ) {
 		qvkCmdBindPipeline( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-							vk.xr_output.screen_mono_pipeline );
+							capture ? vk.xr_output.capture_mono : vk.xr_output.screen_mono_pipeline );
 	}
 	if ( plan.mono ) {
 		image_t *image = vk_screen_image();
@@ -12257,8 +12276,9 @@ static void vk_draw_desktop_mirror( void ) {
 		if ( !plan.mono ) {
 			/* Every mirror source is already processed; the world eye image also reconstructs HDR highlights. */
 			qvkCmdBindPipeline( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-								vk.postFlow == VK_POST_FLOW_WORLD ? vk.xr_output.eye_mirror[draw->layer]
-																   : vk.xr_output.screen_mirror_eye[draw->layer] );
+								capture ? vk.xr_output.capture_eye[draw->layer]
+								: vk.postFlow == VK_POST_FLOW_WORLD ? vk.xr_output.eye_mirror[draw->layer]
+																	 : vk.xr_output.screen_mirror_eye[draw->layer] );
 		}
 		viewport.x = draw->viewport[0];
 		viewport.y = draw->viewport[1];
@@ -12309,6 +12329,99 @@ static void vk_draw_tracking_status( void ) {
 	vk.renderPassIndex = savedPass;
 }
 
+/* The view the desktop mirror shows, in SDR at the capture size, for video and level shots. */
+static void vk_capture_mirror( const VkDescriptorSet *eye ) {
+	vk_begin_render_pass( vk.render_pass.capture, vk.framebuffers.capture, qfalse, gls.captureWidth, gls.captureHeight );
+	qvkCmdBindPipeline( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.xr_output.capture_eye[0] );
+	qvkCmdBindDescriptorSets( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout_post_process, 0, 1, eye, 0, NULL );
+	// gamma_fs declares texture1; the capture runs SDR and never samples it
+	qvkCmdBindDescriptorSets( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout_post_process, 1, 1, eye, 0, NULL );
+	vk_post_process_push( vk.pipeline_layout_post_process );
+	vk_draw_desktop_mirror( qtrue );
+	vk_end_render_pass();
+}
+
+/* Both finished eyes side by side, held until the screenshot is written. */
+static struct {
+	VkBuffer buffer;
+	VkDeviceMemory memory;
+	VkFormat format;
+} eyeShot;
+
+void vk_free_eyes( void ) {
+	if ( eyeShot.buffer )
+		qvkDestroyBuffer( vk.device, eyeShot.buffer, NULL );
+	if ( eyeShot.memory )
+		qvkFreeMemory( vk.device, eyeShot.memory, NULL );
+	Com_Memset( &eyeShot, 0, sizeof( eyeShot ) );
+}
+
+static qboolean vk_alloc_eyes( VkDeviceSize size ) {
+	VkMemoryRequirements requirements;
+	VkMemoryAllocateInfo alloc = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+	VkBufferCreateInfo desc = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+
+	desc.size = size;
+	desc.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	desc.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	if ( qvkCreateBuffer( vk.device, &desc, NULL, &eyeShot.buffer ) != VK_SUCCESS )
+		return qfalse;
+	qvkGetBufferMemoryRequirements( vk.device, eyeShot.buffer, &requirements );
+	alloc.allocationSize = requirements.size;
+	alloc.memoryTypeIndex = find_memory_type2( requirements.memoryTypeBits,
+		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, NULL );
+	if ( alloc.memoryTypeIndex == ~0U )
+		alloc.memoryTypeIndex = find_memory_type2( requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, NULL );
+	return alloc.memoryTypeIndex != ~0U && qvkAllocateMemory( vk.device, &alloc, NULL, &eyeShot.memory ) == VK_SUCCESS &&
+		qvkBindBufferMemory( vk.device, eyeShot.buffer, eyeShot.memory, 0 ) == VK_SUCCESS;
+}
+
+/* Outside a render pass. Without a copy, the screenshot is the mirror's view. */
+static void vk_copy_eyes( VkImage image, VkFormat format, VkImageLayout layout ) {
+	const VkDeviceSize size = (VkDeviceSize)vk.sceneWidth * vk.sceneHeight * 4 * 2;
+	VkMemoryBarrier barrier = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+	VkBufferImageCopy region[2];
+	int i;
+
+	if ( !( backEnd.screenshotMask & SCREENSHOT_STILLS ) )
+		return;
+	vk_free_eyes();
+	// the pixels and the JPEG encoder's output each take this much of the hunk
+	if ( size * 2 + 1024 * 1024 > ri.Hunk_MemoryRemaining() || !vk_alloc_eyes( size ) ) {
+		ri.Printf( PRINT_WARNING, "Not enough memory for a screenshot of both eyes, saving the desktop mirror's view\n" );
+		vk_free_eyes();
+		return;
+	}
+	eyeShot.format = format;
+
+	if ( layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL )
+		record_image_layout_transition( vk.cmd->command_buffer, image, VK_IMAGE_ASPECT_COLOR_BIT, layout,
+										VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, 0, 0 );
+	Com_Memset( region, 0, sizeof( region ) );
+	for ( i = 0; i < 2; i++ ) {
+		region[i].bufferOffset = i * vk.sceneWidth * 4;
+		region[i].bufferRowLength = vk.sceneWidth * 2;
+		region[i].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		region[i].imageSubresource.baseArrayLayer = i;
+		region[i].imageSubresource.layerCount = 1;
+		region[i].imageExtent.width = vk.sceneWidth;
+		region[i].imageExtent.height = vk.sceneHeight;
+		region[i].imageExtent.depth = 1;
+	}
+	qvkCmdCopyImageToBuffer( vk.cmd->command_buffer, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, eyeShot.buffer, 2, region );
+	if ( layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL )
+		record_image_layout_transition( vk.cmd->command_buffer, image, VK_IMAGE_ASPECT_COLOR_BIT,
+										VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, layout, 0, 0 );
+	barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+	qvkCmdPipelineBarrier( vk.cmd->command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, NULL, 0, NULL );
+}
+
+void vk_screenshot_size( int *width, int *height ) {
+	*width = eyeShot.buffer ? vk.sceneWidth * 2 : gls.captureWidth;
+	*height = eyeShot.buffer ? vk.sceneHeight : gls.captureHeight;
+}
+
 /* The eye image to write, or eye_count for the intermediate. A plain eye image can't hold encoded values,
  * so anything composited, mirrored or read back goes through the intermediate. */
 static uint32_t vk_eye_output_index( qboolean world ) {
@@ -12335,16 +12448,7 @@ static void vk_finish_eye_frame( qboolean world )
 		record_image_layout_transition( vk.cmd->command_buffer, image, VK_IMAGE_ASPECT_COLOR_BIT, layout,
 										VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, 0 );
 	if ( capture )
-	{
-		vk_begin_render_pass( vk.render_pass.capture, vk.framebuffers.capture, qfalse, gls.captureWidth, gls.captureHeight );
-		qvkCmdBindPipeline( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.xr_output.screen_capture_pipeline );
-		qvkCmdBindDescriptorSets( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout_post_process, 0, 1, eye, 0, NULL );
-		// gamma_fs declares texture1; the capture runs SDR and never samples it
-		qvkCmdBindDescriptorSets( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout_post_process, 1, 1, eye, 0, NULL );
-		vk_post_process_push( vk.pipeline_layout_post_process );
-		qvkCmdDraw( vk.cmd->command_buffer, 4, 1, 0, 0 );
-		vk_end_render_pass();
-	}
+		vk_capture_mirror( eye );
 	if ( vk.cmd->swapchain_image_acquired )
 	{
 		vk.renderWidth = gls.windowWidth;
@@ -12360,7 +12464,7 @@ static void vk_finish_eye_frame( qboolean world )
 		qvkCmdBindDescriptorSets( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout_post_process, 1, 1,
 								  world ? &vk.emissive_descriptor : eye, 0, NULL );
 		vk_post_process_push( vk.pipeline_layout_post_process );
-		vk_draw_desktop_mirror();
+		vk_draw_desktop_mirror( qfalse );
 		vk_draw_tracking_status();
 		vk_end_render_pass();
 		if ( vk.cmd->gpu_time_mirror )
@@ -12369,6 +12473,8 @@ static void vk_finish_eye_frame( qboolean world )
 	if ( sampled )
 		record_image_layout_transition( vk.cmd->command_buffer, image, VK_IMAGE_ASPECT_COLOR_BIT,
 										VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, layout, 0, 0 );
+	if ( VK_XR_Drawing() )
+		vk_copy_eyes( image, vk.xr_output.format, layout );
 
 	if ( direct )
 		VK_XR_Rendered();
@@ -12533,7 +12639,7 @@ void vk_end_frame( void )
 			qvkCmdBindDescriptorSets( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout_composite, 0, 1, &vk.composite_descriptor, 0, NULL );
 
 			vk_post_process_push( vk.pipeline_layout_composite );
-			vk_draw_desktop_mirror();
+			vk_draw_desktop_mirror( qfalse );
 			vk_draw_tracking_status();
 		}
 	}
@@ -12558,16 +12664,7 @@ void vk_end_frame( void )
 			record_image_layout_transition( vk.cmd->command_buffer, t->image, VK_IMAGE_ASPECT_COLOR_BIT,
 				VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, 0 );
 		if ( capture )
-		{
-			vk_begin_render_pass( vk.render_pass.capture, vk.framebuffers.capture, qfalse, gls.captureWidth, gls.captureHeight );
-			qvkCmdBindPipeline( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.xr_output.screen_capture_pipeline );
-			qvkCmdBindDescriptorSets( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout_post_process, 0, 1, &t->descriptor, 0, NULL );
-			// gamma_fs declares texture1; the capture runs SDR and never samples it
-			qvkCmdBindDescriptorSets( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout_post_process, 1, 1, &t->descriptor, 0, NULL );
-			vk_post_process_push( vk.pipeline_layout_post_process );
-			qvkCmdDraw( vk.cmd->command_buffer, 4, 1, 0, 0 );
-			vk_end_render_pass();
-		}
+			vk_capture_mirror( &t->descriptor );
 		if ( vk.cmd->swapchain_image_acquired )
 		{
 			vk.renderWidth = gls.windowWidth;
@@ -12582,7 +12679,7 @@ void vk_end_frame( void )
 			// gamma_fs declares texture1; it is sampled only under HDR
 			qvkCmdBindDescriptorSets( vk.cmd->command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout_post_process, 1, 1, &t->descriptor, 0, NULL );
 			vk_post_process_push( vk.pipeline_layout_post_process );
-			vk_draw_desktop_mirror();
+			vk_draw_desktop_mirror( qfalse );
 			vk_draw_tracking_status();
 			vk_end_render_pass();
 			if ( vk.cmd->gpu_time_mirror )
@@ -12592,6 +12689,8 @@ void vk_end_frame( void )
 		if ( sampled )
 			record_image_layout_transition( vk.cmd->command_buffer, t->image, VK_IMAGE_ASPECT_COLOR_BIT,
 				VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, 0 );
+		if ( t != &vk.xr_direct.idle )
+			vk_copy_eyes( t->image, vk.mainColorFormat, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
 
 		if ( VK_XR_Drawing() )
 			VK_XR_Rendered();
@@ -12765,6 +12864,29 @@ static qboolean is_bgr( VkFormat format ) {
 }
 
 
+static void vk_read_eyes( byte *buffer, uint32_t width, uint32_t height )
+{
+	const int red = is_bgr( eyeShot.format ) ? 2 : 0;
+	const VkMappedMemoryRange range = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, NULL, eyeShot.memory, 0, VK_WHOLE_SIZE};
+	const byte *src;
+	void *data;
+	uint32_t x, y;
+
+	VK_CHECK( qvkMapMemory( vk.device, eyeShot.memory, 0, VK_WHOLE_SIZE, 0, &data ) );
+	qvkInvalidateMappedMemoryRanges( vk.device, 1, &range );
+	src = data;
+	for ( y = 0; y < height; y++ ) {
+		byte *dst = buffer + (size_t)( height - 1 - y ) * width * 3;
+		for ( x = 0; x < width; x++, src += 4, dst += 3 ) {
+			dst[0] = src[red];
+			dst[1] = src[1];
+			dst[2] = src[2 - red];
+		}
+	}
+	qvkUnmapMemory( vk.device, eyeShot.memory );
+}
+
+
 void vk_read_pixels( byte *buffer, uint32_t width, uint32_t height )
 {
 	VkCommandBuffer command_buffer;
@@ -12787,12 +12909,16 @@ void vk_read_pixels( byte *buffer, uint32_t width, uint32_t height )
 
 	VK_CHECK( qvkWaitForFences( vk.device, 1, &vk.cmd->rendering_finished_fence, VK_FALSE, 1e12 ) );
 
+	if ( eyeShot.buffer ) {
+		vk_read_eyes( buffer, width, height );
+		return;
+	}
+
 	if ( vk.fboActive ) {
 		// the composited frame, already at the capture size
 		srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
 		srcImage = vk.capture.image;
 	} else if ( vk.xrDirect ) {
-		// the left eye, drawn into the capture image at the end of the frame
 		srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
 		srcImage = vk.capture.image;
 	} else {

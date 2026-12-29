@@ -1023,13 +1023,13 @@ static void R_ScreenshotFilename( char *fileName, const char *fileExt ) {
 
 /*
 ====================
-R_LevelShot
+RB_TakeLevelShot
 
 levelshots are specialized 128*128 thumbnails for
 the menu system, sampled down from full screen distorted images
 ====================
 */
-static void R_LevelShot( void ) {
+void RB_TakeLevelShot( void ) {
 	char		checkname[MAX_OSPATH];
 	byte		*buffer;
 	byte		*source, *allsource;
@@ -1040,6 +1040,9 @@ static void R_LevelShot( void ) {
 	int			r, g, b;
 	float		xScale, yScale;
 	int			xx, yy;
+
+	if ( !tr.world )
+		return;
 
 	Com_sprintf(checkname, sizeof(checkname), "levelshots/%s.tga", tr.world->baseName);
 
@@ -1054,14 +1057,14 @@ static void R_LevelShot( void ) {
 	buffer[16] = 24;	// pixel size
 
 	// resample from source
-	xScale = glConfig.vidWidth / 512.0f;
-	yScale = glConfig.vidHeight / 384.0f;
+	xScale = gls.captureWidth / 512.0f;
+	yScale = gls.captureHeight / 384.0f;
 	for ( y = 0 ; y < 128 ; y++ ) {
 		for ( x = 0 ; x < 128 ; x++ ) {
 			r = g = b = 0;
 			for ( yy = 0 ; yy < 3 ; yy++ ) {
 				for ( xx = 0 ; xx < 4 ; xx++ ) {
-					src = source + (3 * glConfig.vidWidth + padlen) * (int)((y*3 + yy) * yScale) +
+					src = source + (3 * gls.captureWidth + padlen) * (int)((y*3 + yy) * yScale) +
 						3 * (int) ((x*4 + xx) * xScale);
 					r += src[0];
 					g += src[1];
@@ -1111,7 +1114,7 @@ static void R_ScreenShot_f( void ) {
 	}
 
 	if ( !strcmp( ri.Cmd_Argv(1), "levelshot" ) ) {
-		R_LevelShot();
+		backEnd.screenshotMask |= SCREENSHOT_LEVELSHOT;
 		return;
 	}
 

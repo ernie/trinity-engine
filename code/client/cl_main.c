@@ -3797,6 +3797,7 @@ static void CL_InitRef( void ) {
 	rimp.Hunk_AllocateTempMemory = Hunk_AllocateTempMemory;
 	rimp.Hunk_FreeTempMemory = Hunk_FreeTempMemory;
 	rimp.Hunk_GetTempMemory = Hunk_GetTempMemory;
+	rimp.Hunk_MemoryRemaining = Hunk_MemoryRemaining;
 
 	rimp.CM_ClusterPVS = CM_ClusterPVS;
 	rimp.CM_PointTrace = CM_PointTrace;

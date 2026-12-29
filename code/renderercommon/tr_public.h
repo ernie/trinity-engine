@@ -25,7 +25,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "tr_types.h"
 #include "vulkan/vulkan.h"
 
-#define	REF_API_VERSION		17
+#define	REF_API_VERSION		18
 
 //
 // these are the functions exported by the refresh module
@@ -197,6 +197,7 @@ typedef struct {
 	void	*(*Hunk_AllocateTempMemory)( size_t size );
 	void	(*Hunk_FreeTempMemory)( void *block );
 	int		(*Hunk_GetTempMemory)( void **buf );
+	int		(*Hunk_MemoryRemaining)( void );
 
 	// dynamic memory allocator for things that need to be freed
 	void	*(*Malloc)( size_t bytes );

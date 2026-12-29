@@ -338,7 +338,9 @@ typedef enum {
 	VK_POST_XR_EYE_COMPOSITE,
 	VK_POST_DESKTOP_COMPOSITE,
 	VK_POST_SCREEN_MONO,
-	VK_POST_SCREEN_CAPTURE,
+	VK_POST_MIRROR_CAPTURE_MONO,
+	VK_POST_MIRROR_CAPTURE_LEFT,
+	VK_POST_MIRROR_CAPTURE_RIGHT,
 	VK_POST_SCREEN_LEFT,
 	VK_POST_SCREEN_RIGHT,
 	VK_POST_EYE_MIRROR_LEFT,
@@ -386,6 +388,8 @@ void vk_foveation_hud_rect( const float rect[2][4], const qboolean valid[2] );
 void vk_draw_dot( uint32_t storage_offset );
 
 void vk_read_pixels( byte* buffer, uint32_t width, uint32_t height ); // screenshots
+void vk_screenshot_size( int *width, int *height );
+void vk_free_eyes( void );
 void vk_begin_post_scene_pass( void );
 
 qboolean vk_alloc_vbo( const byte *vbo_data, int vbo_size );
@@ -538,9 +542,10 @@ typedef struct {
 		VkRenderPass pass;
 		VkFramebuffer framebuffer;
 		VkPipeline composite_pipeline;		// scene, bloom gated by transmittance, and gamma
-		VkPipeline screen_mono_pipeline, screen_capture_pipeline;
+		VkPipeline screen_mono_pipeline;
 		VkPipeline screen_mirror_eye[2];
 		VkPipeline eye_mirror[2];			// desktop mirror of the finished eye image
+		VkPipeline capture_mono, capture_eye[2];
 		VkFormat format;					// swapchain format when it is sRGB, else the blit source format
 		VkRenderPass eye_pass;				// output pass writing the acquired swapchain image
 		// plain sRGB swapchain (no MUTABLE_FORMAT); the eye pass writes linear values to it, and only for world frames nothing reads back

@@ -439,15 +439,6 @@ void RE_TakeVideoFrame( int width, int height,
 		return;
 	}
 
-#ifdef USE_VULKAN
-	if ( vk.xrDirect ) {
-		// ending the recording on its first frame keeps this to one line per \video
-		ri.Printf( PRINT_WARNING, "Video capture reads the scene framebuffer; set \\r_fbo 1 and \\vid_restart to record\n" );
-		ri.Cmd_ExecuteText( EXEC_APPEND, "stopvideo\n" );
-		return;
-	}
-#endif
-
 	backEnd.screenshotMask |= SCREENSHOT_AVI;
 
 	cmd = &backEnd.vcmd;
@@ -517,7 +508,7 @@ void RE_HUDBufferEnd( void ) {
 qboolean RE_CanMinimize( void )
 {
 #ifdef USE_VULKAN
-	if ( vk.fboActive || vk.offscreenRender )
+	if ( vk.fboActive || vk.xrDirect || vk.offscreenRender )
 		return qtrue;
 #endif
 	return qfalse;

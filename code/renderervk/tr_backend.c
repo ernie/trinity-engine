@@ -1983,26 +1983,35 @@ static const void *RB_SwapBuffers( const void *data ) {
 
 #ifdef USE_VULKAN
 	if ( backEnd.screenshotMask && vk.cmd->waitForFence ) {
+		int width, height;
+		vk_screenshot_size( &width, &height );
 #else
 	if ( backEnd.screenshotMask && tr.frameCount > 1 ) {
+		const int width = gls.captureWidth, height = gls.captureHeight;
 #endif
 		if ( backEnd.screenshotMask & SCREENSHOT_TGA && backEnd.screenshotTGA[0] ) {
-			RB_TakeScreenshot( 0, 0, gls.captureWidth, gls.captureHeight, backEnd.screenshotTGA );
+			RB_TakeScreenshot( 0, 0, width, height, backEnd.screenshotTGA );
 			if ( !backEnd.screenShotTGAsilent ) {
 				ri.Printf( PRINT_ALL, "Wrote %s\n", backEnd.screenshotTGA );
 			}
 		}
 		if ( backEnd.screenshotMask & SCREENSHOT_JPG && backEnd.screenshotJPG[0] ) {
-			RB_TakeScreenshotJPEG( 0, 0, gls.captureWidth, gls.captureHeight, backEnd.screenshotJPG );
+			RB_TakeScreenshotJPEG( 0, 0, width, height, backEnd.screenshotJPG );
 			if ( !backEnd.screenShotJPGsilent ) {
 				ri.Printf( PRINT_ALL, "Wrote %s\n", backEnd.screenshotJPG );
 			}
 		}
 		if ( backEnd.screenshotMask & SCREENSHOT_BMP && ( backEnd.screenshotBMP[0] || ( backEnd.screenshotMask & SCREENSHOT_BMP_CLIPBOARD ) ) ) {
-			RB_TakeScreenshotBMP( 0, 0, gls.captureWidth, gls.captureHeight, backEnd.screenshotBMP, backEnd.screenshotMask & SCREENSHOT_BMP_CLIPBOARD );
+			RB_TakeScreenshotBMP( 0, 0, width, height, backEnd.screenshotBMP, backEnd.screenshotMask & SCREENSHOT_BMP_CLIPBOARD );
 			if ( !backEnd.screenShotBMPsilent ) {
 				ri.Printf( PRINT_ALL, "Wrote %s\n", backEnd.screenshotBMP );
 			}
+		}
+#ifdef USE_VULKAN
+		vk_free_eyes();
+#endif
+		if ( backEnd.screenshotMask & SCREENSHOT_LEVELSHOT ) {
+			RB_TakeLevelShot();
 		}
 		if ( backEnd.screenshotMask & SCREENSHOT_AVI ) {
 			RB_TakeVideoFrameCmd( &backEnd.vcmd );
