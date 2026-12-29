@@ -36,6 +36,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #endif
 
 #include "../client/keys.h"
+#include "../client/cl_livelink.h"
 
 const int demo_protocols[] = { 66, 67, OLD_PROTOCOL_VERSION, NEW_PROTOCOL_VERSION, 0 };
 
@@ -214,6 +215,8 @@ void FORMAT_PRINTF(1, 2) QDECL Com_Printf( const char *fmt, ... ) {
 
 	// console tap (raw, pre-ANSI)
 	SV_ConTap_Print( msg );
+
+	CL_LiveLink_Print( msg );
 
 	// logfile
 	if ( com_logfile && com_logfile->integer ) {
@@ -4062,6 +4065,9 @@ void Com_Init( char *commandLine ) {
 
 	Com_InitJournaling();
 
+	// before the configs run, so only the command line can turn it on
+	CL_LiveLink_Register();
+
 	Com_ExecuteCfg();
 
 	// override anything from the config files with command line args
@@ -4271,6 +4277,8 @@ void Com_Init( char *commandLine ) {
 
 	NET_Init();
 	SV_TVStream_Init();		// bind the live-TV loopback listener now that net_port is registered
+
+	CL_LiveLink_Init();
 
 	Com_Printf( "Working directory: %s\n", Sys_Pwd() );
 }
@@ -4578,6 +4586,8 @@ void Com_Frame( qboolean noDelay ) {
 
 	Cbuf_Execute();
 
+	CL_LiveLink_Frame();
+
 	// mess with msec if needed
 	msec = Com_ModifyMsec( realMsec );
 
@@ -4704,6 +4714,8 @@ Com_Shutdown
 =================
 */
 static void Com_Shutdown( void ) {
+	CL_LiveLink_Shutdown();
+
 	if ( logfile != FS_INVALID_HANDLE ) {
 		FS_FCloseFile( logfile );
 		logfile = FS_INVALID_HANDLE;

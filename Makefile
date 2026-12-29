@@ -1288,6 +1288,7 @@ Q3OBJ = \
   $(B)/client/cl_trinity_rconset.o \
   $(B)/client/cl_discord_proto.o \
   $(B)/client/cl_discord.o \
+  $(B)/client/cl_livelink.o \
   \
   $(B)/client/cm_load.o \
   $(B)/client/cm_patch.o \

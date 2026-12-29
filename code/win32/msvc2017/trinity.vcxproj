@@ -288,6 +288,7 @@
     <ClCompile Include="..\..\client\cl_tv.c" />
     <ClCompile Include="..\..\client\cl_discord_proto.c" />
     <ClCompile Include="..\..\client\cl_discord.c" />
+    <ClCompile Include="..\..\client\cl_livelink.c" />
     <ClCompile Include="..\..\client\cl_net_chan.c" />
     <ClCompile Include="..\..\client\cl_parse.c" />
     <ClCompile Include="..\..\client\cl_scrn.c" />

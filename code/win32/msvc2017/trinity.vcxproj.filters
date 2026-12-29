@@ -34,6 +34,9 @@
     <ClCompile Include="..\..\client\cl_discord.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\client\cl_livelink.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\client\cl_tv.c">
       <Filter>Source Files</Filter>
     </ClCompile>
