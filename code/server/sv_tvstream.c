@@ -360,10 +360,7 @@ static int SV_TVStream_BuildKeyframe( byte *buf, int bufSize ) {
 		MSG_WriteData( &msg, sv.configstrings[i], len );
 	}
 
-	MSG_WriteShort( &msg, 0 ); // 0 server commands
-#ifdef USE_VOIP
-	MSG_WriteShort( &msg, 0 ); // 0 voip packets
-#endif
+	SV_TV_WriteMessages( &msg );
 
 	if ( msg.overflowed ) {
 		return 0;

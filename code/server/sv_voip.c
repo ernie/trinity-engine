@@ -77,8 +77,8 @@ void SV_UserVoip( client_t *cl, msg_t *msg, qboolean ignoreData )
 		senderTeam = senderPs->persistant[PERS_TEAM];
 	}
 
-	// Capture for TVD recording (before per-client routing)
-	if ( tv.recording && tv.voipCount < MAX_TV_VOIP_PACKETS
+	// Capture for TVD recording and live stream (before per-client routing)
+	if ( ( tv.recording || SV_TVStream_IsActive() ) && tv.voipCount < MAX_TV_VOIP_PACKETS
 		&& tv.voipBufUsed + packetsize <= (int)sizeof( tv.voipBuf ) ) {
 		tvVoipPacket_t *tvp = &tv.voipPackets[tv.voipCount];
 		tvp->sender = sender;

@@ -301,6 +301,21 @@ void SV_TV_StartRecord_f( void ) {
 
 /*
 ===============
+SV_TV_ClearMessages
+===============
+*/
+static void SV_TV_ClearMessages( void ) {
+	tv.cmdCount = 0;
+	tv.cmdBufUsed = 0;
+#ifdef USE_VOIP
+	tv.voipCount = 0;
+	tv.voipBufUsed = 0;
+#endif
+}
+
+
+/*
+===============
 SV_TV_WriteFrame
 ===============
 */
@@ -494,37 +509,8 @@ void SV_TV_WriteFrame( void ) {
 
 	Com_Memset( tv.csChanged, 0, sizeof( tv.csChanged ) );
 
-	// --- Server commands ---
-	MSG_WriteShort( &msg, tv.cmdCount );
-
-	for ( i = 0; i < tv.cmdCount; i++ ) {
-		MSG_WriteByte( &msg, tv.cmds[i].target == -1 ? 255 : (byte)tv.cmds[i].target );
-		MSG_WriteShort( &msg, tv.cmds[i].len );
-		MSG_WriteData( &msg, tv.cmdBuf + tv.cmds[i].offset, tv.cmds[i].len );
-	}
-
-	tv.cmdCount = 0;
-	tv.cmdBufUsed = 0;
-
-#ifdef USE_VOIP
-	// --- VOIP packets ---
-	MSG_WriteShort( &msg, tv.voipCount );
-
-	for ( i = 0; i < tv.voipCount; i++ ) {
-		tvVoipPacket_t *tvp = &tv.voipPackets[i];
-		MSG_WriteByte( &msg, tvp->sender );
-		MSG_WriteByte( &msg, tvp->generation );
-		MSG_WriteLong( &msg, tvp->sequence );
-		MSG_WriteByte( &msg, tvp->frames );
-		MSG_WriteByte( &msg, tvp->flags );
-		MSG_WriteData( &msg, tvp->recips, sizeof( tvp->recips ) );
-		MSG_WriteShort( &msg, tvp->len );
-		MSG_WriteData( &msg, tv.voipBuf + tvp->offset, tvp->len );
-	}
-
-	tv.voipCount = 0;
-	tv.voipBufUsed = 0;
-#endif
+	// --- Server commands and VOIP packets ---
+	SV_TV_WriteMessages( &msg );
 
 	// A frame that won't fit can't be recorded or streamed coherently. Drop it;
 	// when recording, abandon the file (matches prior behavior). When only
@@ -534,6 +520,7 @@ void SV_TV_WriteFrame( void ) {
 			Com_Printf( "TV: Frame %i overflowed message buffer, stopping recording.\n", tv.frameCount );
 			SV_TV_StopRecord( qtrue );
 		}
+		SV_TV_ClearMessages();
 		return;
 	}
 
@@ -546,6 +533,8 @@ void SV_TV_WriteFrame( void ) {
 
 	// Send to the live tap (no-op if no stream session / listener).
 	SV_TVStream_Frame( msg.data, msg.cursize, sv.time );
+
+	SV_TV_ClearMessages();
 
 	// Save current state as previous for next delta.
 	// Zero removed entities/players so reappearing ones get a full delta.
@@ -760,6 +749,40 @@ void SV_TV_CaptureServerCommand( int target, const char *cmd ) {
 
 /*
 ===============
+SV_TV_WriteMessages
+===============
+*/
+void SV_TV_WriteMessages( msg_t *msg ) {
+	int i;
+
+	MSG_WriteShort( msg, tv.cmdCount );
+
+	for ( i = 0; i < tv.cmdCount; i++ ) {
+		MSG_WriteByte( msg, tv.cmds[i].target == -1 ? 255 : (byte)tv.cmds[i].target );
+		MSG_WriteShort( msg, tv.cmds[i].len );
+		MSG_WriteData( msg, tv.cmdBuf + tv.cmds[i].offset, tv.cmds[i].len );
+	}
+
+#ifdef USE_VOIP
+	MSG_WriteShort( msg, tv.voipCount );
+
+	for ( i = 0; i < tv.voipCount; i++ ) {
+		tvVoipPacket_t *tvp = &tv.voipPackets[i];
+		MSG_WriteByte( msg, tvp->sender );
+		MSG_WriteByte( msg, tvp->generation );
+		MSG_WriteLong( msg, tvp->sequence );
+		MSG_WriteByte( msg, tvp->frames );
+		MSG_WriteByte( msg, tvp->flags );
+		MSG_WriteData( msg, tvp->recips, sizeof( tvp->recips ) );
+		MSG_WriteShort( msg, tvp->len );
+		MSG_WriteData( msg, tv.voipBuf + tvp->offset, tvp->len );
+	}
+#endif
+}
+
+
+/*
+===============
 SV_TV_AutoStart
 ===============
 */
@@ -797,12 +820,7 @@ void SV_TV_StreamBegin( void ) {
 	Com_Memset( tv.prevPlayers, 0, sizeof( tv.prevPlayers ) );
 	Com_Memset( tv.prevPlayerBitmask, 0, sizeof( tv.prevPlayerBitmask ) );
 	Com_Memset( tv.csChanged, 0, sizeof( tv.csChanged ) );
-	tv.cmdCount = 0;
-	tv.cmdBufUsed = 0;
-#ifdef USE_VOIP
-	tv.voipCount = 0;
-	tv.voipBufUsed = 0;
-#endif
+	SV_TV_ClearMessages();
 
 	SV_TVStream_StartStream();
 }

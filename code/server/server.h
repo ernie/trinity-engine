@@ -721,6 +721,7 @@ void SV_TV_StopRecord( qboolean discard );
 void SV_TV_FinalizeRecording( void );  // stop + threshold-based save/discard (match boundary)
 void SV_TV_ConfigstringChanged( int index );
 void SV_TV_CaptureServerCommand( int target, const char *cmd );
+void SV_TV_WriteMessages( msg_t *msg );
 void SV_TV_AutoStart( void );
 void SV_TV_StreamBegin( void );  // begin a live stream session for the current map (if sv_tvLive)
 void SV_TV_StreamEnd( void );    // end the current map's live stream session

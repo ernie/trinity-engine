@@ -197,8 +197,8 @@ void QDECL SV_SendServerCommand( client_t *cl, const char *fmt, ... ) {
 	len = Q_vsnprintf( message, sizeof( message ), fmt, argptr );
 	va_end( argptr );
 
-	// TV recording hook
-	if ( tv.recording ) {
+	// TV recording and live stream hook
+	if ( tv.recording || SV_TVStream_IsActive() ) {
 		SV_TV_CaptureServerCommand( cl ? (int)(cl - svs.clients) : -1, message );
 	}
 
