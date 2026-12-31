@@ -120,6 +120,10 @@ void CL_LiveLink_Print( const char *msg ) {
 	}
 }
 
+qboolean CL_LiveLink_Running( void ) {
+	return ll.running;
+}
+
 static void LL_RunCommand( const char *cmd ) {
 	if ( LL_OnRemoteServer() ) {
 		LL_SendEvent( "refused the game is on someone else's server" );

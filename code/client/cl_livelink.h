@@ -8,6 +8,7 @@ void CL_LiveLink_Register( void );
 void CL_LiveLink_Init( void );
 void CL_LiveLink_Frame( void );
 void CL_LiveLink_Print( const char *msg );
+qboolean CL_LiveLink_Running( void );
 void CL_LiveLink_Shutdown( void );
 
 #else
@@ -16,6 +17,7 @@ void CL_LiveLink_Shutdown( void );
 #define CL_LiveLink_Init()
 #define CL_LiveLink_Frame()
 #define CL_LiveLink_Print( msg )
+#define CL_LiveLink_Running() qfalse
 #define CL_LiveLink_Shutdown()
 
 #endif

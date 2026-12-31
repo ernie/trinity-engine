@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // console.c
 
 #include "client.h"
+#include "cl_livelink.h"
 #include "../vrcommon/vr_state.h"
 #include "../vrcommon/vr_cvars.h"
 #include "../vrcommon/vr_screen_geometry.h"
@@ -29,7 +30,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define  DEFAULT_CONSOLE_WIDTH 78
 #define  MAX_CONSOLE_WIDTH 120
 
-#define  NUM_CON_TIMES  4
+#define  NUM_CON_TIMES  64
+#define  NUM_NOTIFY_LINES  4
 
 #define  CON_TEXTSIZE   65536
 
@@ -558,8 +560,7 @@ void CL_ConsolePrint( const char *txt ) {
 	int		y;
 	int		c, l;
 	int		colorIndex;
-	qboolean skipnotify = qfalse;		// NERVE - SMF
-	int prev;							// NERVE - SMF
+	qboolean skipnotify = CL_LiveLink_Running();
 
 	// TTimo - prefix for text that shows up in console but not in notify
 	// backported from RTCW
@@ -638,14 +639,7 @@ void CL_ConsolePrint( const char *txt ) {
 
 	// mark time for transparent overlay
 	if ( con.current >= 0 ) {
-		if ( skipnotify ) {
-			prev = con.current % NUM_CON_TIMES - 1;
-			if ( prev < 0 )
-				prev = NUM_CON_TIMES - 1;
-			con.times[ prev ] = 0;
-		} else {
-			con.times[ con.current % NUM_CON_TIMES ] = cls.realtime;
-		}
+		con.times[ con.current % NUM_CON_TIMES ] = skipnotify ? 0 : cls.realtime;
 	}
 }
 
@@ -714,7 +708,7 @@ static void Con_AdjustNotifyVR(float *x, float *y)
 typedef void (*conGlyphFn_t)( int column, int row, int ch, void *ctx );
 
 /* Skips entirely while the UI or cgame owns the screen outside intermission. */
-static int Con_VisibleNotifyLines( const short *lines[NUM_CON_TIMES] ) {
+static int Con_VisibleNotifyLines( const short *lines[NUM_NOTIFY_LINES] ) {
 	int i, count = 0;
 	if ( cl.snap.ps.pm_type != PM_INTERMISSION && ( Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CGAME ) ) )
 		return 0;
@@ -727,6 +721,8 @@ static int Con_VisibleNotifyLines( const short *lines[NUM_CON_TIMES] ) {
 			continue;
 		if ( cls.realtime - time >= con_notifytime->value * 1000 )
 			continue;
+		if ( count == NUM_NOTIFY_LINES )
+			memmove( lines, lines + 1, --count * sizeof( *lines ) );
 		lines[count++] = con.text + ( i % con.totallines ) * con.linewidth;
 	}
 	return count;
@@ -770,7 +766,7 @@ static void Con_VRNotifyGlyph( int column, int row, int ch, void *ctx ) {
 static float Con_DrawNotifyVR(void)
 {
 	typedef struct { const short *text; int start, end; } notifySegment_t;
-	notifySegment_t segments[NUM_CON_TIMES];
+	notifySegment_t segments[NUM_NOTIFY_LINES];
 	int i, end, start, stop, space, count = 0;
 	int currentColor = ColorIndex(COLOR_WHITE);
 	const int maxChars = 510 / SMALLCHAR_WIDTH;
@@ -782,7 +778,7 @@ static float Con_DrawNotifyVR(void)
 	float left = 0.0f, right = 640.0f, unused = 0.0f, unit;
 	const short *text;
 	conVRGlyph_t glyph;
-	const short *lines[NUM_CON_TIMES];
+	const short *lines[NUM_NOTIFY_LINES];
 	int lineCount, n;
 	qboolean hud;
 	if ((vr_showConsoleMessages && !vr_showConsoleMessages->integer) ||
@@ -808,9 +804,9 @@ static float Con_DrawNotifyVR(void)
 					(text[space] & 255); --space) {}
 				if (space > start) stop = space + 1;
 			}
-			segments[count % NUM_CON_TIMES].text = text;
-			segments[count % NUM_CON_TIMES].start = start;
-			segments[count % NUM_CON_TIMES].end = stop;
+			segments[count % NUM_NOTIFY_LINES].text = text;
+			segments[count % NUM_NOTIFY_LINES].start = start;
+			segments[count % NUM_NOTIFY_LINES].end = stop;
 			++count;
 		}
 	}
@@ -824,8 +820,8 @@ static float Con_DrawNotifyVR(void)
 	/* the floating HUD's buffer resamples the frame, so its glyphs keep exact 640-unit positions */
 	glyph.snap = !floating;
 	pitch = floating ? SMALLCHAR_HEIGHT * scale : (int)(SMALLCHAR_HEIGHT * scale);
-	for (i = count > NUM_CON_TIMES ? count - NUM_CON_TIMES : 0; i < count; ++i) {
-		notifySegment_t *segment = &segments[i % NUM_CON_TIMES];
+	for (i = count > NUM_NOTIFY_LINES ? count - NUM_NOTIFY_LINES : 0; i < count; ++i) {
+		notifySegment_t *segment = &segments[i % NUM_NOTIFY_LINES];
 		glyph.start = segment->start;
 		glyph.y = v + yadjust;
 		Con_WalkNotifyGlyphs( segment->text, segment->start, segment->end, (int)v, Con_VRNotifyGlyph, &glyph, &currentColor );
@@ -855,7 +851,7 @@ static void Con_DrawNotify( void )
 	}
 
 	{
-		const short *lines[NUM_CON_TIMES];
+		const short *lines[NUM_NOTIFY_LINES];
 		int count = Con_VisibleNotifyLines( lines ), n;
 		currentColorIndex = ColorIndex( COLOR_WHITE );
 		re.SetColor( g_color_table[currentColorIndex] );
