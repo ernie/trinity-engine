@@ -15,7 +15,7 @@ static cvar_t *vrSensitivity;
 static float rawFovX = 90;
 static struct {
 	clXRInputSample_t sample;
-	qboolean valid, tracked;
+	qboolean valid, tracked, focused, inGame;
 	int time, previousTime;
 	int hapticEnd[2], hapticPeakEnd[2];
 	float hapticPeak[2];
@@ -622,6 +622,15 @@ static qboolean VRInput_CrouchEligible( void ) {
 	return ( CM_PointContents( point, 0 ) & MASK_WATER ) == 0;
 }
 
+/* Puts the player's body back under the head when the head may have moved on its own, or when the mod asks. */
+static void VRInput_PlaceBody( const refXRFrame_t *frame ) {
+	const qboolean inGame = cls.state == CA_ACTIVE;
+	const qboolean asked = vr.realign > 0 && --vr.realign == 0;
+	if ( asked || !input.tracked || frame->recentered || ( frame->focused && !input.focused ) || ( inGame && !input.inGame ) )
+		VectorCopy( vr.hmdposition, vr.hmdorigin );
+	input.focused = frame->focused;
+	input.inGame = inGame;
+}
 void CL_VRInput_Frame( const refXRFrame_t *frame ) {
 	qboolean wheel, priorWheel, menu;
 	vec3_t oldAngles, oldPosition;
@@ -660,9 +669,9 @@ void CL_VRInput_Frame( const refXRFrame_t *frame ) {
 	} else {
 		VectorClear( vr.hmdorientation_delta );
 		VectorClear( vr.hmdposition_delta );
-		VectorCopy( vr.hmdposition, vr.hmdorigin );
 		vr.clientview_yaw_last = cl.viewangles[YAW] - vr.hmdorientation[YAW];
 	}
+	VRInput_PlaceBody( frame );
 	input.tracked = qtrue;
 	cl.viewangles[PITCH] = vr.hmdorientation[PITCH];
 	cl.viewangles[ROLL] = Com_Clamp( -60, 60, vr.hmdorientation[ROLL] );
@@ -961,8 +970,6 @@ qboolean CL_VRInput_ApplyMove( usercmd_t *cmd ) {
 	if ( vr.walking || (keys.buttons & BUTTON_WALKING) )
 		cmd->buttons |= BUTTON_WALKING;
 	if ( !vr.use_6dof && input.sample.hands[primary].aim.orientationValid ) {
-		if ( vr.realign > 0 && --vr.realign == 0 )
-			VectorCopy( vr.hmdposition, vr.hmdorigin );
 		VectorCopy( vr.calculated_weaponangles, angles );
 		angles[PITCH] -= SHORT2ANGLE( cl.snap.ps.delta_angles[PITCH] );
 		angles[YAW] += cl.viewangles[YAW] - vr.hmdorientation[YAW];

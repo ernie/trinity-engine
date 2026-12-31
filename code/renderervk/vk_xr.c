@@ -839,6 +839,7 @@ int VK_XR_BeginFrame( refXRFrame_t *frame ) {
 		Com_Memcpy( frame->head.position, &center.position, sizeof( frame->head.position ) );
 		Com_Memcpy( frame->head.orientation, &center.orientation, sizeof( frame->head.orientation ) );
 		if ( VKXR_Shown() && VK_XRVK_ConsumeSpaceChange( &xr ) ) {
+			frame->recentered = qtrue;
 			standHeight = 0;
 			/* Rebase STAGE beneath the head and cancel its yaw for the floor.
 			 * In raw-stage coordinates that is this translation. */

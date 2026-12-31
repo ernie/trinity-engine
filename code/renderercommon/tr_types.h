@@ -73,6 +73,7 @@ typedef struct {
 } refXREye_t;
 typedef struct {
 	qboolean running, focused, renderable;
+	qboolean recentered; // the reference space changed this frame
 	refXREye_t head; // center pose; FOV fields unused
 	refXREye_t eyes[2];
 	clXRInputSample_t input;
