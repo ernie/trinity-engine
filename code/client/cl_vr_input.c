@@ -17,7 +17,8 @@ static struct {
 	clXRInputSample_t sample;
 	qboolean valid, tracked;
 	int time, previousTime;
-	int hapticEnd[2];
+	int hapticEnd[2], hapticPeakEnd[2];
+	float hapticPeak[2];
 } input;
 /* Controller keys: the hold machine owns every press until its release, whatever the context does meanwhile. */
 static vrHolds_t holds;
@@ -441,6 +442,25 @@ void CL_VRInput_Init( void ) {
 	VRInput_PublishFov();
 }
 
+/* A new pulse replaces the runtime's current one, so overlapping pulses go out as one: the stronger, until the later end.
+   An event sent every frame waits for the motor, which would otherwise restart each frame. */
+static void VRInput_MergePulse( int hand, float amplitude, int duration, qboolean everyFrame ) {
+	int now = cls.realtime, end = now + duration;
+	qboolean peak = now >= input.hapticPeakEnd[hand] || amplitude >= input.hapticPeak[hand];
+	if ( now < input.hapticEnd[hand] && ( everyFrame || ( !peak && end <= input.hapticEnd[hand] ) ) )
+		return;
+	if ( end < input.hapticEnd[hand] )
+		end = input.hapticEnd[hand];
+	if ( !re.XRHaptic( hand, Com_Clamp( 0, 1, ( peak ? amplitude : input.hapticPeak[hand] ) *
+						VRInput_Cvar( vr_hapticIntensity, .5f ) ), end - now ) )
+		return;
+	input.hapticEnd[hand] = end;
+	if ( peak ) {
+		input.hapticPeak[hand] = amplitude;
+		input.hapticPeakEnd[hand] = now + duration;
+	}
+}
+
 void CL_VRInput_HapticEvent( const char *event, int position, int flags, int intensity, float angle,
 							float height ) {
 	int channels, duration = 0, hand;
@@ -475,6 +495,9 @@ void CL_VRInput_HapticEvent( const char *event, int position, int flags, int int
 	} else if ( !strcmp( event, "tesla_fire" ) || !strcmp( event, "machinegun_fire" ) ) {
 		duration = 150;
 		amplitude = .5f;
+	} else if ( !strcmp( event, "chaingun_fire" ) ) {
+		duration = 40;
+		amplitude = .6f;
 	} else if ( !strcmp( event, "plasmagun_fire" ) ) {
 		duration = 90;
 		amplitude = .75f;
@@ -494,12 +517,11 @@ void CL_VRInput_HapticEvent( const char *event, int position, int flags, int int
 		channels = vr.menuLeftHanded ? 1 : 2;
 		amplitude = .3f;
 	}
-	/* Let an active pulse finish instead of restarting the motor on every event. */
+	if ( !duration )
+		return;
 	for ( hand = 0; hand < 2; hand++ ) {
-		if ( duration && (channels & (1 << hand)) && cls.realtime >= input.hapticEnd[hand] ) {
-			if ( re.XRHaptic( hand, Com_Clamp( 0, 1, amplitude * VRInput_Cvar( vr_hapticIntensity, .5f ) ), duration ) )
-				input.hapticEnd[hand] = cls.realtime + duration;
-		}
+		if ( channels & (1 << hand) )
+			VRInput_MergePulse( hand, amplitude, duration, !strcmp( event, "tesla_fire" ) );
 	}
 }
 
